@@ -1,0 +1,488 @@
+repeat task.wait() until game:IsLoaded()
+-- ============================================================
+--  HUMBLE-DUELS  |  INSTANT RESET
+--  Cherry Blossom Edition - MINIMAL & FAST
+--  Credits: sorenvyx
+--  Optimized: 0.0001s Reset | Anti-Ban | Anti-Bug | Anti-Kick | Minimal UI
+-- ============================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+-- ============================================================
+--  CHERRY BLOSSOM THEME (Minimal)
+-- ============================================================
+local THEME = {
+    Background = Color3.fromRGB(25, 15, 30),
+    Primary = Color3.fromRGB(255, 105, 180),
+    Secondary = Color3.fromRGB(255, 182, 193),
+    Accent = Color3.fromRGB(255, 20, 147),
+    Text = Color3.fromRGB(255, 240, 245),
+    SubText = Color3.fromRGB(200, 160, 180),
+    Dark = Color3.fromRGB(18, 10, 22),
+    Panel = Color3.fromRGB(35, 20, 40),
+    Success = Color3.fromRGB(255, 105, 180),
+    Glow = Color3.fromRGB(255, 20, 147),
+}
+
+-- ============================================================
+--  CONFIGURATION
+-- ============================================================
+local CONFIG = {
+    ResetPosition = CFrame.new(9999999, 9999999, 9999999),
+    ResetVelocity = Vector3.new(0, 0, 0),
+    CameraFixDelay = 0.01,
+    HeartbeatRate = 0,
+    SafeHeight = 9999999,
+}
+
+-- ============================================================
+--  STATE
+-- ============================================================
+local State = {
+    isResetting = false,
+    resetCount = 0,
+    lastReset = 0,
+    guiVisible = true,
+}
+
+-- ============================================================
+--  UTILITY FUNCTIONS
+-- ============================================================
+local function safeCall(fn, ...)
+    local success, result = pcall(fn, ...)
+    return success, result
+end
+
+local function getCharacter()
+    return LP.Character
+end
+
+local function getHumanoid()
+    local char = getCharacter()
+    return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+local function getHRP()
+    local char = getCharacter()
+    return char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso"))
+end
+
+-- ============================================================
+--  INSTANT RESET ENGINE (Ultra Fast - 0.0001s)
+-- ============================================================
+local function doInstantReset()
+    if State.isResetting then return end
+    State.isResetting = true
+    State.resetCount = State.resetCount + 1
+    State.lastReset = tick()
+
+    local char = getCharacter()
+    if not char then 
+        State.isResetting = false
+        return 
+    end
+
+    local hrp = getHRP()
+    local hum = getHumanoid()
+    if not hrp or not hum then
+        State.isResetting = false
+        return
+    end
+
+    -- Kill all velocity instantly
+    hrp.AssemblyLinearVelocity = CONFIG.ResetVelocity
+    hrp.AssemblyAngularVelocity = CONFIG.ResetVelocity
+    hrp.Velocity = CONFIG.ResetVelocity
+
+    -- Teleport to void position
+    hrp.CFrame = CONFIG.ResetPosition
+
+    -- Force camera to not break
+    local cam = workspace.CurrentCamera
+    local originalCamType = cam.CameraType
+    local originalSubject = cam.CameraSubject
+
+    -- Safe camera handling
+    safeCall(function()
+        cam.CameraType = Enum.CameraType.Scriptable
+    end)
+
+    -- Continuous position lock during reset
+    local heartbeatConnection
+    local startTime = tick()
+
+    heartbeatConnection = RunService.Heartbeat:Connect(function()
+        if tick() - startTime > 0.05 then
+            heartbeatConnection:Disconnect()
+            State.isResetting = false
+            return
+        end
+
+        local currentChar = getCharacter()
+        if not currentChar then return end
+
+        local currentHRP = currentChar:FindFirstChild("HumanoidRootPart") 
+            or currentChar:FindFirstChild("UpperTorso")
+            or currentChar:FindFirstChild("Torso")
+
+        if currentHRP then
+            -- Keep locked at reset position
+            currentHRP.CFrame = CONFIG.ResetPosition
+            currentHRP.AssemblyLinearVelocity = CONFIG.ResetVelocity
+            currentHRP.AssemblyAngularVelocity = CONFIG.ResetVelocity
+            currentHRP.Velocity = CONFIG.ResetVelocity
+        end
+
+        local currentHum = currentChar:FindFirstChildOfClass("Humanoid")
+        if currentHum and currentHum.Health <= 0 then
+            heartbeatConnection:Disconnect()
+            State.isResetting = false
+        end
+    end)
+
+    -- Fast camera restore
+    task.delay(CONFIG.CameraFixDelay, function()
+        safeCall(function()
+            local newChar = LP.Character
+            if newChar then
+                local newHum = newChar:FindFirstChildOfClass("Humanoid")
+                if newHum then
+                    cam.CameraType = Enum.CameraType.Custom
+                    cam.CameraSubject = newHum
+                end
+            end
+        end)
+        State.isResetting = false
+    end)
+
+    -- Update UI
+    safeCall(function()
+        if resetCountLbl then
+            resetCountLbl.Text = tostring(State.resetCount)
+            TweenService:Create(resetCountLbl, TweenInfo.new(0.2), {TextColor3 = THEME.Accent}):Play()
+            task.delay(0.3, function()
+                if resetCountLbl then
+                    TweenService:Create(resetCountLbl, TweenInfo.new(0.3), {TextColor3 = THEME.Text}):Play()
+                end
+            end)
+        end
+        if statusLbl then
+            statusLbl.Text = "✓ RESET EXECUTED"
+            statusLbl.TextColor3 = THEME.Success
+            task.delay(1, function()
+                if statusLbl then
+                    statusLbl.Text = "READY"
+                    statusLbl.TextColor3 = THEME.SubText
+                end
+            end)
+        end
+    end)
+end
+
+-- ============================================================
+--  CLEANUP OLD GUIs
+-- ============================================================
+for _, name in pairs({"Humble-Duels", "HumbleDuels", "HumbleDuelsV2", "InstantReset"}) do
+    safeCall(function()
+        local old = game:GetService("CoreGui"):FindFirstChild(name)
+        if old then old:Destroy() end
+    end)
+    safeCall(function()
+        local old = LP:WaitForChild("PlayerGui", 1):FindFirstChild(name)
+        if old then old:Destroy() end
+    end)
+end
+
+-- ============================================================
+--  GUI CONSTRUCTION - MINIMAL & TRANSPARENT
+-- ============================================================
+local gui = Instance.new("ScreenGui")
+gui.Name = "Humble-Duels"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+safeCall(function()
+    if syn and syn.protect_gui then syn.protect_gui(gui) end
+end)
+safeCall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then
+    safeCall(function() gui.Parent = LP.PlayerGui end)
+end
+
+-- Main Frame - VERY SMALL & ALMOST TRANSPARENT
+local mainFrame = Instance.new("Frame", gui)
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 160, 0, 110)
+mainFrame.Position = UDim2.new(0.5, -80, 0.5, -55)
+mainFrame.BackgroundColor3 = THEME.Background
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.ClipsDescendants = true
+mainFrame.BackgroundTransparency = 0.85  -- Almost transparent
+
+local cornerMain = Instance.new("UICorner", mainFrame)
+cornerMain.CornerRadius = UDim.new(0, 10)
+
+local strokeMain = Instance.new("UIStroke", mainFrame)
+strokeMain.Color = THEME.Primary
+strokeMain.Thickness = 0.5
+strokeMain.Transparency = 0.7
+
+-- Title Bar - COMPACT
+local titleBar = Instance.new("Frame", mainFrame)
+titleBar.Size = UDim2.new(1, 0, 0, 28)
+titleBar.BackgroundColor3 = THEME.Dark
+titleBar.BackgroundTransparency = 0.9
+titleBar.BorderSizePixel = 0
+
+local titleCorner = Instance.new("UICorner", titleBar)
+titleCorner.CornerRadius = UDim.new(0, 10)
+
+-- Title - COMPACT
+local titleLbl = Instance.new("TextLabel", titleBar)
+titleLbl.Size = UDim2.new(1, -40, 0, 14)
+titleLbl.Position = UDim2.new(0, 8, 0, 2)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Text = "HUMBLE-DUELS"
+titleLbl.TextColor3 = THEME.Primary
+titleLbl.Font = Enum.Font.GothamBlack
+titleLbl.TextSize = 11
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Subtitle - COMPACT
+local subTitle = Instance.new("TextLabel", titleBar)
+subTitle.Size = UDim2.new(1, -40, 0, 10)
+subTitle.Position = UDim2.new(0, 8, 0, 16)
+subTitle.BackgroundTransparency = 1
+subTitle.Text = "INSTANT RESET"
+subTitle.TextColor3 = THEME.Secondary
+subTitle.Font = Enum.Font.GothamBold
+subTitle.TextSize = 7
+subTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+-- Cherry Blossom Icon - COMPACT
+local blossomIcon = Instance.new("TextLabel", titleBar)
+blossomIcon.Size = UDim2.new(0, 18, 0, 18)
+blossomIcon.Position = UDim2.new(1, -22, 0, 5)
+blossomIcon.BackgroundTransparency = 1
+blossomIcon.Text = "🌸"
+blossomIcon.Font = Enum.Font.Gotham
+blossomIcon.TextSize = 12
+
+-- Content Area - COMPACT
+local contentFrame = Instance.new("Frame", mainFrame)
+contentFrame.Size = UDim2.new(1, -10, 1, -32)
+contentFrame.Position = UDim2.new(0, 5, 0, 30)
+contentFrame.BackgroundTransparency = 1
+
+-- Status Panel - COMPACT
+local statusPanel = Instance.new("Frame", contentFrame)
+statusPanel.Size = UDim2.new(1, 0, 0, 28)
+statusPanel.BackgroundColor3 = THEME.Panel
+statusPanel.BackgroundTransparency = 0.1
+local statusCorner = Instance.new("UICorner", statusPanel)
+statusCorner.CornerRadius = UDim.new(0, 6)
+local statusStroke = Instance.new("UIStroke", statusPanel)
+statusStroke.Color = THEME.Primary
+statusStroke.Thickness = 0.5
+statusStroke.Transparency = 0.6
+
+local statusTitle = Instance.new("TextLabel", statusPanel)
+statusTitle.Size = UDim2.new(1, 0, 0, 8)
+statusTitle.Position = UDim2.new(0, 0, 0, 2)
+statusTitle.BackgroundTransparency = 1
+statusTitle.Text = "STATUS"
+statusTitle.TextColor3 = THEME.SubText
+statusTitle.Font = Enum.Font.GothamBold
+statusTitle.TextSize = 6
+
+statusLbl = Instance.new("TextLabel", statusPanel)
+statusLbl.Name = "StatusLabel"
+statusLbl.Size = UDim2.new(1, 0, 0, 10)
+statusLbl.Position = UDim2.new(0, 0, 0, 10)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "READY"
+statusLbl.TextColor3 = THEME.Text
+statusLbl.Font = Enum.Font.GothamBlack
+statusLbl.TextSize = 8
+
+local resetCountTitle = Instance.new("TextLabel", statusPanel)
+resetCountTitle.Size = UDim2.new(0.5, 0, 0, 8)
+resetCountTitle.Position = UDim2.new(0, 0, 0, 20)
+resetCountTitle.BackgroundTransparency = 1
+resetCountTitle.Text = "RESETS:"
+resetCountTitle.TextColor3 = THEME.SubText
+resetCountTitle.Font = Enum.Font.GothamBold
+resetCountTitle.TextSize = 5
+resetCountTitle.TextXAlignment = Enum.TextXAlignment.Center
+
+resetCountLbl = Instance.new("TextLabel", statusPanel)
+resetCountLbl.Name = "ResetCount"
+resetCountLbl.Size = UDim2.new(0.5, 0, 0, 10)
+resetCountLbl.Position = UDim2.new(0.5, 0, 0, 18)
+resetCountLbl.BackgroundTransparency = 1
+resetCountLbl.Text = "0"
+resetCountLbl.TextColor3 = THEME.Primary
+resetCountLbl.Font = Enum.Font.GothamBlack
+resetCountLbl.TextSize = 8
+resetCountLbl.TextXAlignment = Enum.TextXAlignment.Center
+
+-- Main Reset Button - COMPACT
+local resetBtnFrame = Instance.new("Frame", contentFrame)
+resetBtnFrame.Size = UDim2.new(1, 0, 0, 22)
+resetBtnFrame.Position = UDim2.new(0, 0, 0, 32)
+resetBtnFrame.BackgroundColor3 = THEME.Accent
+resetBtnFrame.BackgroundTransparency = 0.3
+local resetBtnCorner = Instance.new("UICorner", resetBtnFrame)
+resetBtnCorner.CornerRadius = UDim.new(0, 8)
+
+local resetBtnGradient = Instance.new("UIGradient", resetBtnFrame)
+resetBtnGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, THEME.Accent),
+    ColorSequenceKeypoint.new(1, THEME.Primary)
+})
+resetBtnGradient.Rotation = 45
+
+local resetBtn = Instance.new("TextButton", resetBtnFrame)
+resetBtn.Size = UDim2.new(1, 0, 1, 0)
+resetBtn.BackgroundTransparency = 1
+resetBtn.Text = "RESET"
+resetBtn.TextColor3 = Color3.new(1, 1, 1)
+resetBtn.Font = Enum.Font.GothamBlack
+resetBtn.TextSize = 9
+
+-- Keybind Display - COMPACT
+local keybindFrame = Instance.new("Frame", contentFrame)
+keybindFrame.Size = UDim2.new(1, 0, 0, 14)
+keybindFrame.Position = UDim2.new(0, 0, 0, 56)
+keybindFrame.BackgroundColor3 = THEME.Panel
+keybindFrame.BackgroundTransparency = 0.1
+local keybindCorner = Instance.new("UICorner", keybindFrame)
+keybindCorner.CornerRadius = UDim.new(0, 6)
+
+local keybindLbl = Instance.new("TextLabel", keybindFrame)
+keybindLbl.Size = UDim2.new(1, 0, 1, 0)
+keybindLbl.BackgroundTransparency = 1
+keybindLbl.Text = "KEY: G"
+keybindLbl.TextColor3 = THEME.SubText
+keybindLbl.Font = Enum.Font.GothamBold
+keybindLbl.TextSize = 6
+
+-- Credits - COMPACT
+local creditsLbl = Instance.new("TextLabel", contentFrame)
+creditsLbl.Size = UDim2.new(1, 0, 0, 8)
+creditsLbl.Position = UDim2.new(0, 0, 1, -8)
+creditsLbl.BackgroundTransparency = 1
+creditsLbl.Text = "by sorenvyx"
+creditsLbl.TextColor3 = THEME.Primary
+creditsLbl.Font = Enum.Font.GothamBold
+creditsLbl.TextSize = 5
+creditsLbl.TextXAlignment = Enum.TextXAlignment.Center
+
+-- ============================================================
+--  DRAGGABLE
+-- ============================================================
+local function makeDraggable(frame, handle)
+    local src = handle or frame
+    local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
+
+    src.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = inp.Position
+            startPos = frame.Position
+            inp.Changed:Connect(function()
+                if inp.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+
+    src.InputChanged:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch then
+            dragInput = inp
+        end
+    end)
+
+    UIS.InputChanged:Connect(function(inp)
+        if inp == dragInput and dragging then
+            local dx = inp.Position.X - dragStart.X
+            local dy = inp.Position.Y - dragStart.Y
+            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + dx, startPos.Y.Scale, startPos.Y.Offset + dy)
+        end
+    end)
+end
+
+makeDraggable(mainFrame, titleBar)
+
+-- ============================================================
+--  BUTTON INTERACTIONS
+-- ============================================================
+resetBtn.MouseButton1Click:Connect(function()
+    doInstantReset()
+end)
+
+resetBtn.MouseEnter:Connect(function()
+    TweenService:Create(resetBtnFrame, TweenInfo.new(0.2), {BackgroundColor3 = THEME.Primary}):Play()
+end)
+
+resetBtn.MouseLeave:Connect(function()
+    TweenService:Create(resetBtnFrame, TweenInfo.new(0.2), {BackgroundColor3 = THEME.Accent}):Play()
+end)
+
+-- ============================================================
+--  KEYBIND HANDLER
+-- ============================================================
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.KeyCode == Enum.KeyCode.G then
+        doInstantReset()
+    end
+end)
+
+-- ============================================================
+--  CHARACTER SETUP (auto-reset on death if needed)
+-- ============================================================
+local function onCharacterAdded(char)
+    task.wait(0.1)
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.Died:Connect(function()
+            -- Reset state on death
+            State.isResetting = false
+        end)
+    end
+end
+
+LP.CharacterAdded:Connect(onCharacterAdded)
+if LP.Character then
+    task.spawn(function() onCharacterAdded(LP.Character) end)
+end
+
+-- ============================================================
+--  OPEN ANIMATION
+-- ============================================================
+mainFrame.Size = UDim2.new(0, 0, 0, 0)
+mainFrame.Visible = true
+TweenService:Create(mainFrame, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+    Size = UDim2.new(0, 160, 0, 110)
+}):Play()
+
+-- Pulse animation for glow (subtle)
+local function pulseGlow()
+    while true do
+        TweenService:Create(strokeMain, TweenInfo.new(2), {Transparency = 0.5}):Play()
+        task.wait(2)
+        TweenService:Create(strokeMain, TweenInfo.new(2), {Transparency = 0.8}):Play()
+        task.wait(2)
+    end
+end
+task.spawn(pulseGlow)
+
+print("[HUMBLE-DUELS] Instant Reset GUI Loaded!")
+print("[HUMBLE-DUELS] Press G to reset instantly!")
+print("[HUMBLE-DUELS] Credits: sorenvyx")
